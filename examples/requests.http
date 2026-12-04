@@ -1,0 +1,104 @@
+# REST Client 请求集（VS Code REST Client / JetBrains HTTP Client）
+# 先启动服务：docker compose up --build  或  RW_SEED_ON_START=1 python3 -m uvicorn app.main:app --port 8000
+@baseUrl = http://127.0.0.1:8000
+@demoStation = ROAD-DEMO-HTTP
+@demoHour = 2026-12-01T08:00:00Z
+
+### 健康检查
+GET {{baseUrl}}/health
+
+### 服务说明
+GET {{baseUrl}}/
+
+### 扩容前：2026-11-01..11-10，n=5 成员，B=10
+GET {{baseUrl}}/api/v1/verification/rank-histogram?start_date=2026-11-01&end_date=2026-11-10&buckets=10
+
+### 扩容后：2026-11-11..11-20，n=11 成员，同一 [0,1] 尺度，B=10
+GET {{baseUrl}}/api/v1/verification/rank-histogram?start_date=2026-11-11&end_date=2026-11-20&buckets=10
+
+### 全时段，B=10（有效站时应为 160）
+GET {{baseUrl}}/api/v1/verification/rank-histogram?start_date=2026-11-01&end_date=2026-11-20&buckets=10
+
+### 同一数据换桶数 B=5
+GET {{baseUrl}}/api/v1/verification/rank-histogram?start_date=2026-11-01&end_date=2026-11-20&buckets=5
+
+### 单站过滤
+GET {{baseUrl}}/api/v1/verification/rank-histogram?start_date=2026-11-01&end_date=2026-11-10&buckets=10&station_id=ROAD-01
+
+### 登记演示预报 n=4：[1,2,3,4]（重复执行会返回 409，因为预报不可改）
+POST {{baseUrl}}/api/v1/forecasts
+Content-Type: application/json
+
+{
+  "forecasts": [
+    {
+      "station_id": "{{demoStation}}",
+      "hour_utc": "{{demoHour}}",
+      "members": [1.0, 2.0, 3.0, 4.0]
+    }
+  ]
+}
+
+### 补报实测 2.5：l=2,e=0 -> 区间 [0.4,0.6]，B=10 桶4/5 各 0.5
+POST {{baseUrl}}/api/v1/observations
+Content-Type: application/json
+
+{
+  "observations": [
+    {
+      "station_id": "{{demoStation}}",
+      "hour_utc": "{{demoHour}}",
+      "temperature": 2.5
+    }
+  ]
+}
+
+### 查看无并列分摊
+GET {{baseUrl}}/api/v1/verification/rank-histogram?start_date=2026-12-01&end_date=2026-12-01&buckets=10&station_id={{demoStation}}
+
+### 更正实测为 2.0（与成员相等）：l=1,e=1 -> [0.2,0.6]，桶2-5 各 0.25
+POST {{baseUrl}}/api/v1/observations
+Content-Type: application/json
+
+{
+  "observations": [
+    {
+      "station_id": "{{demoStation}}",
+      "hour_utc": "{{demoHour}}",
+      "temperature": 2.0
+    }
+  ]
+}
+
+### 查看并列分摊
+GET {{baseUrl}}/api/v1/verification/rank-histogram?start_date=2026-12-01&end_date=2026-12-01&buckets=10&station_id={{demoStation}}
+
+### 成批补报/更正（一次多条，整批原子）
+POST {{baseUrl}}/api/v1/observations
+Content-Type: application/json
+
+{
+  "observations": [
+    {"station_id": "ROAD-BATCH-A", "hour_utc": "2026-12-03T00:00:00Z", "temperature": 1.2},
+    {"station_id": "ROAD-BATCH-B", "hour_utc": "2026-12-03T01:00:00Z", "temperature": -0.4}
+  ]
+}
+
+### 撤回演示实测（段同步删除）
+POST {{baseUrl}}/api/v1/observations/withdraw
+Content-Type: application/json
+
+{
+  "items": [
+    {"station_id": "{{demoStation}}", "hour_utc": "{{demoHour}}"}
+  ]
+}
+
+### 非法桶数（buckets=0 -> 422）
+GET {{baseUrl}}/api/v1/verification/rank-histogram?start_date=2026-12-01&end_date=2026-12-01&buckets=0
+
+### 查询已登记预报
+GET {{baseUrl}}/api/v1/forecasts?start_date=2026-11-01&end_date=2026-11-20&limit=10
+
+### 查询已保存实测
+GET {{baseUrl}}/api/v1/observations?start_date=2026-11-01&end_date=2026-11-20&limit=10
